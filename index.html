@@ -1,126 +1,66 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Skyvault — Weather</title>
+  <title>SkyVault – Weather Forecast</title>
+  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Mono:wght@300;400;500&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="style.css" />
-  <!-- Google Fonts: Outfit (display) + DM Sans (body) -->
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700;900&family=DM+Sans:ital,wght@0,300;0,400;0,500;1,300&display=swap" rel="stylesheet" />
 </head>
-<body class="weather-clear" data-theme="dark">
+<body>
 
-  <!-- ── Dark Mode Toggle ────────────────────────────────── -->
-  <button class="theme-toggle" id="themeToggle" title="Toggle dark/light mode">
-    <span class="toggle-icon">☀</span>
-  </button>
+  <!-- Stars background -->
+  <div class="stars" id="stars"></div>
 
-  <!-- ── App Shell ────────────────────────────────────────── -->
-  <div class="app-shell">
+  <div class="wrapper">
 
-    <!-- Logo -->
-    <header class="app-header">
+    <!-- Header -->
+    <header>
       <div class="logo">
-        <span class="logo-icon">◈</span>
-        <span class="logo-text">Skyvault</span>
+        <div class="logo-icon">⛅</div>
+        <div>
+          <div class="logo-text">SkyVault</div>
+          <div class="logo-sub">Weather Forecast</div>
+        </div>
+      </div>
+      <div class="unit-toggle">
+        <button class="unit-btn active" onclick="setUnit('C')">°C</button>
+        <button class="unit-btn" onclick="setUnit('F')">°F</button>
       </div>
     </header>
 
     <!-- Search Bar -->
-    <section class="search-section">
-      <form class="search-form" id="searchForm">
-        <div class="search-wrapper">
-          <span class="search-icon">⌕</span>
-          <input
-            type="text"
-            id="cityInput"
-            class="search-input"
-            placeholder="Search city…"
-            autocomplete="off"
-            spellcheck="false"
-          />
-          <button type="submit" class="search-btn">Go</button>
-        </div>
-      </form>
-      <!-- Error Message -->
-      <p class="error-msg hidden" id="errorMsg">⚠ City not found. Please try again.</p>
-    </section>
-
-    <!-- Loading Spinner -->
-    <div class="spinner-wrap hidden" id="spinner">
-      <div class="spinner"></div>
-      <span>Fetching weather…</span>
-    </div>
-
-    <!-- ── Main Weather Card ─────────────────────────────── -->
-    <main class="weather-main hidden" id="weatherMain">
-
-      <!-- Current Weather -->
-      <div class="card current-card">
-        <div class="current-top">
-          <div class="current-meta">
-            <h1 class="city-name" id="cityName">—</h1>
-            <p class="current-date" id="currentDate">—</p>
-            <p class="current-time" id="currentTime">—</p>
-          </div>
-          <div class="current-icon-wrap">
-            <img src="" alt="Weather icon" id="weatherIcon" class="weather-icon" />
-          </div>
-        </div>
-
-        <div class="temp-block">
-          <span class="temp-main" id="tempMain">—</span>
-          <span class="temp-unit">°C</span>
-        </div>
-
-        <p class="condition-text" id="conditionText">—</p>
-        <p class="feels-like" id="feelsLike">Feels like —</p>
-
-        <!-- Stats Row -->
-        <div class="stats-row">
-          <div class="stat-item">
-            <span class="stat-icon">💧</span>
-            <span class="stat-value" id="humidity">—</span>
-            <span class="stat-label">Humidity</span>
-          </div>
-          <div class="stat-item">
-            <span class="stat-icon">💨</span>
-            <span class="stat-value" id="windSpeed">—</span>
-            <span class="stat-label">Wind</span>
-          </div>
-          <div class="stat-item">
-            <span class="stat-icon">⏱</span>
-            <span class="stat-value" id="pressure">—</span>
-            <span class="stat-label">Pressure</span>
-          </div>
-          <div class="stat-item">
-            <span class="stat-icon">👁</span>
-            <span class="stat-value" id="visibility">—</span>
-            <span class="stat-label">Visibility</span>
-          </div>
-        </div>
+    <div class="search-section">
+      <div class="search-wrap">
+        <span class="search-icon">🔍</span>
+        <input
+          class="search-input"
+          id="searchInput"
+          type="text"
+          placeholder="Search any city worldwide…"
+          onkeydown="if(event.key==='Enter') searchCity()"
+        />
       </div>
-
-      <!-- 5-Day Forecast -->
-      <section class="forecast-section">
-        <h2 class="forecast-title">5-Day Forecast</h2>
-        <div class="forecast-grid" id="forecastGrid">
-          <!-- Injected by JS -->
-        </div>
-      </section>
-
-    </main>
-
-    <!-- Welcome / Default State -->
-    <div class="welcome-state" id="welcomeState">
-      <div class="welcome-globe">◎</div>
-      <p class="welcome-text">Type a city name above<br/>to get live weather.</p>
+      <button class="btn" onclick="searchCity()">Search</button>
+      <button class="btn btn-outline" onclick="getLocation()">📍 My Location</button>
     </div>
 
-  </div><!-- /app-shell -->
+    <!-- Main Weather Card (rendered by JS) -->
+    <div id="mainWeather"></div>
+
+    <!-- 7-Day Forecast (rendered by JS) -->
+    <div id="forecastSection"></div>
+
+    <!-- Indian Cities -->
+    <div>
+      <div class="section-title">🇮🇳 Popular Indian Cities</div>
+      <div class="cities-grid" id="indianCities"></div>
+    </div>
+
+  </div>
+
+  <!-- Toast Notification -->
+  <div class="toast" id="toast"></div>
 
   <script src="script.js"></script>
 </body>
