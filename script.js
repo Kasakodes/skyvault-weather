@@ -1,289 +1,369 @@
+
+/* =============================================
+   SkyVault – script.js (Live Weather via OpenWeatherMap)
+   ============================================= */
+
 const API_KEY = '6d038943cf94c1ebe7bf1cf8ca42f88a';
+const BASE_URL = 'https://api.openweathermap.org/data/2.5';
+const AQI_URL  = 'https://api.openweathermap.org/data/2.5/air_pollution';
 
-// OpenWeatherMap base endpoints
-const BASE_URL     = 'https://api.openweathermap.org/data/2.5';
-const ICON_URL     = 'https://openweathermap.org/img/wn';
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
-// ── DOM References ──────────────────────────────────────────
-const searchForm    = document.getElementById('searchForm');
-const cityInput     = document.getElementById('cityInput');
-const errorMsg      = document.getElementById('errorMsg');
-const spinner       = document.getElementById('spinner');
-const weatherMain   = document.getElementById('weatherMain');
-const welcomeState  = document.getElementById('welcomeState');
-const themeToggle   = document.getElementById('themeToggle');
-const toggleIcon    = themeToggle.querySelector('.toggle-icon');
+const INDIAN_CITIES = ['Delhi', 'Mumbai', 'Bangalore', 'Kolkata', 'Chennai'];
 
-// Current weather elements
-const cityNameEl    = document.getElementById('cityName');
-const currentDateEl = document.getElementById('currentDate');
-const currentTimeEl = document.getElementById('currentTime');
-const weatherIconEl = document.getElementById('weatherIcon');
-const tempMainEl    = document.getElementById('tempMain');
-const conditionEl   = document.getElementById('conditionText');
-const feelsLikeEl   = document.getElementById('feelsLike');
-const humidityEl    = document.getElementById('humidity');
-const windSpeedEl   = document.getElementById('windSpeed');
-const pressureEl    = document.getElementById('pressure');
-const visibilityEl  = document.getElementById('visibility');
-const forecastGrid  = document.getElementById('forecastGrid');
+/* ---------- State ---------- */
+let currentUnit = 'C';
+let currentData = null;
 
-// ── State ───────────────────────────────────────────────────
-let clockInterval = null; // Live clock interval reference
-let currentTimezone = 0;  // Timezone offset from API (seconds)
+/* ---------- Temperature Helpers ---------- */
+function toF(c) { return Math.round(c * 9 / 5 + 32); }
+function dispTempVal(c) { return currentUnit === 'C' ? Math.round(c) : toF(c); }
 
-// ── Dark / Light Mode Toggle ────────────────────────────────
-function initTheme() {
-  // Default dark; check localStorage for saved preference
-  const saved = localStorage.getItem('skyvault-theme') || 'dark';
-  applyTheme(saved);
+/* ---------- Unit Toggle ---------- */
+function setUnit(u) {
+  currentUnit = u;
+  document.querySelectorAll('.unit-btn').forEach(btn =>
+    btn.classList.toggle('active', btn.textContent.includes(u))
+  );
+  if (currentData) renderMain(currentData);
 }
 
-function applyTheme(theme) {
-  document.body.dataset.theme = theme;
-  toggleIcon.textContent = theme === 'dark' ? '☀' : '☾';
-  localStorage.setItem('skyvault-theme', theme);
+/* ---------- OWM Icon → Emoji ---------- */
+function getWeatherEmoji(iconCode) {
+  const map = {
+    '01d': '☀️',  '01n': '🌙',
+    '02d': '⛅',  '02n': '⛅',
+    '03d': '☁️',  '03n': '☁️',
+    '04d': '☁️',  '04n': '☁️',
+    '09d': '🌧️', '09n': '🌧️',
+    '10d': '🌦️', '10n': '🌧️',
+    '11d': '⛈️', '11n': '⛈️',
+    '13d': '❄️',  '13n': '❄️',
+    '50d': '🌫️', '50n': '🌫️',
+  };
+  return map[iconCode] || '🌡️';
 }
 
-themeToggle.addEventListener('click', () => {
-  const next = document.body.dataset.theme === 'dark' ? 'light' : 'dark';
-  applyTheme(next);
-});
+/* ---------- AQI Helper ---------- */
+function getAQIInfo(aqi) {
+  const levels = [
+    { max: 1, label: 'Good',      color: '#4caf50' },
+    { max: 2, label: 'Fair',      color: '#8bc34a' },
+    { max: 3, label: 'Moderate',  color: '#ffeb3b' },
+    { max: 4, label: 'Poor',      color: '#ff9800' },
+    { max: 5, label: 'Very Poor', color: '#f44336' },
+  ];
+  const found = levels.find(l => aqi <= l.max) || levels[levels.length - 1];
+  return { ...found, pct: (aqi / 5) * 100 };
+}
 
-// ── Search Form Submit ──────────────────────────────────────
-searchForm.addEventListener('submit', (e) => {
-  e.preventDefault();
-  const city = cityInput.value.trim();
-  if (!city) return;
-  fetchWeather(city);
-});
-
-// Also search on Enter key in input
-cityInput.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') {
-    e.preventDefault();
-    const city = cityInput.value.trim();
-    if (city) fetchWeather(city);
-  }
-});
-
-// ── Main Fetch Function ─────────────────────────────────────
+/* ---------- API Fetch Helpers ---------- */
 async function fetchWeather(city) {
-  // Check if a real API key has been set
-  if (API_KEY === 'YOUR_API_KEY_HERE') {
-    showError('⚙ Please add your OpenWeatherMap API key in script.js (line 19).');
+  const res = await fetch(`${BASE_URL}/weather?q=${encodeURIComponent(city)}&appid=${API_KEY}&units=metric`);
+  if (!res.ok) throw new Error(`City "${city}" not found.`);
+  return res.json();
+}
+
+async function fetchWeatherByCoords(lat, lon) {
+  const res = await fetch(`${BASE_URL}/weather?lat=${lat}&lon=${lon}&appid=${API_KEY}&units=metric`);
+  if (!res.ok) throw new Error('Could not fetch weather for your location.');
+  return res.json();
+}
+
+async function fetchForecast(lat, lon) {
+  const res = await fetch(`${BASE_URL}/forecast?lat=${lat}&lon=${lon}&appid=${API_KEY}&units=metric`);
+  if (!res.ok) throw new Error('Forecast fetch failed.');
+  return res.json();
+}
+
+async function fetchAQI(lat, lon) {
+  const res = await fetch(`${AQI_URL}?lat=${lat}&lon=${lon}&appid=${API_KEY}`);
+  if (!res.ok) return null;
+  const data = await res.json();
+  return data.list?.[0]?.main?.aqi ?? null;
+}
+
+/* ---------- Build Data Object from OWM Response ---------- */
+function buildDataObj(weather, forecast, aqiVal) {
+  return {
+    cityName:    weather.name,
+    country:     weather.sys.country,
+    lat:         weather.coord.lat,
+    lon:         weather.coord.lon,
+    temp:        weather.main.temp,
+    feels:       weather.main.feels_like,
+    hum:         weather.main.humidity,
+    wind:        Math.round(weather.wind.speed * 3.6), // m/s → km/h
+    pres:        weather.main.pressure,
+    vis:         Math.round((weather.visibility || 10000) / 1000),
+    high:        weather.main.temp_max,
+    low:         weather.main.temp_min,
+    condition:   weather.weather[0].main,
+    desc:        weather.weather[0].description,
+    icon:        weather.weather[0].icon,
+    aqi:         aqiVal ?? 1,
+    forecastRaw: forecast.list,
+    tz:          weather.timezone,
+  };
+}
+
+/* ---------- Load City by Name ---------- */
+async function loadCity(cityName) {
+  showLoading();
+  try {
+    const weather = await fetchWeather(cityName);
+    const { lat, lon } = weather.coord;
+    const [forecast, aqiVal] = await Promise.all([fetchForecast(lat, lon), fetchAQI(lat, lon)]);
+    const d = buildDataObj(weather, forecast, aqiVal);
+    currentData = d;
+    renderMain(d);
+    renderForecast(d);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    showToast(`✅ Live weather loaded for ${d.cityName}`);
+  } catch (err) {
+    hideLoading();
+    showToast(`❌ ${err.message}`);
+  }
+}
+
+/* ---------- Load City by Coordinates (Geolocation) ---------- */
+async function loadCityByCoords(lat, lon) {
+  showLoading();
+  try {
+    const weather = await fetchWeatherByCoords(lat, lon);
+    const [forecast, aqiVal] = await Promise.all([
+      fetchForecast(weather.coord.lat, weather.coord.lon),
+      fetchAQI(weather.coord.lat, weather.coord.lon),
+    ]);
+    const d = { ...buildDataObj(weather, forecast, aqiVal), cityName: weather.name + ' (Your Location)' };
+    currentData = d;
+    renderMain(d);
+    renderForecast(d);
+    showToast(`📍 Live weather for ${weather.name}`);
+  } catch (err) {
+    hideLoading();
+    showToast(`❌ ${err.message}`);
+  }
+}
+
+/* ---------- Show / Hide Loading ---------- */
+function showLoading() {
+  document.getElementById('mainWeather').innerHTML = `
+    <div class="loading">
+      <div class="spinner"></div>
+      <div class="loading-text">Fetching live weather…</div>
+    </div>`;
+  document.getElementById('forecastSection').innerHTML = '';
+}
+function hideLoading() {
+  document.getElementById('mainWeather').innerHTML = '';
+}
+
+/* ---------- Render Main Weather Card ---------- */
+function renderMain(d) {
+  const emoji   = getWeatherEmoji(d.icon);
+  const aqiInfo = getAQIInfo(d.aqi);
+
+  // Compute local time from UTC offset
+  const utcMs     = Date.now() + new Date().getTimezoneOffset() * 60000;
+  const localDate = new Date(utcMs + d.tz * 1000);
+  const timeStr   = localDate.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+
+  document.getElementById('mainWeather').innerHTML = `
+    <div class="main-card">
+      <div class="main-top">
+        <div class="city-info">
+          <div class="city-name">${d.cityName}</div>
+          <div class="city-country">${d.country} &nbsp;·&nbsp; Local ${timeStr}</div>
+          <div class="local-time">🟢 Live data · OpenWeatherMap</div>
+        </div>
+        <div class="temp-display">
+          <div class="temp-main">${dispTempVal(d.temp)}°</div>
+          <div class="temp-feels">Feels like ${dispTempVal(d.feels)}°</div>
+        </div>
+      </div>
+
+      <div class="weather-desc">
+        <div class="weather-icon-big">${emoji}</div>
+        <div>
+          <div class="weather-condition">${d.condition}</div>
+          <div class="weather-sub">${capitalise(d.desc)}</div>
+        </div>
+      </div>
+
+      <div class="metrics">
+        <div class="metric">
+          <div class="metric-label">💧 Humidity</div>
+          <div class="metric-value">${d.hum}%</div>
+          <div class="metric-unit">Relative</div>
+        </div>
+        <div class="metric">
+          <div class="metric-label">💨 Wind</div>
+          <div class="metric-value">${d.wind}</div>
+          <div class="metric-unit">km/h</div>
+        </div>
+        <div class="metric">
+          <div class="metric-label">🔵 Pressure</div>
+          <div class="metric-value">${d.pres}</div>
+          <div class="metric-unit">hPa</div>
+        </div>
+        <div class="metric">
+          <div class="metric-label">👁️ Visibility</div>
+          <div class="metric-value">${d.vis}</div>
+          <div class="metric-unit">km</div>
+        </div>
+        <div class="metric">
+          <div class="metric-label">🌡️ High / Low</div>
+          <div class="metric-value">${dispTempVal(d.high)}° / ${dispTempVal(d.low)}°</div>
+          <div class="metric-unit">Today</div>
+        </div>
+        <div class="metric">
+          <div class="metric-label">🌿 AQI</div>
+          <div class="metric-value">${d.aqi}</div>
+          <div style="margin-top:8px;">
+            <div class="aqi-bar">
+              <div class="aqi-needle" style="left:${aqiInfo.pct}%"></div>
+            </div>
+          </div>
+          <span class="aqi-badge" style="
+            background:${aqiInfo.color}20;
+            color:${aqiInfo.color};
+            border:1px solid ${aqiInfo.color}40;
+          ">${aqiInfo.label}</span>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+/* ---------- Render 5-Day Forecast ---------- */
+function renderForecast(d) {
+  // Group by date, pick reading closest to noon each day
+  const byDay = {};
+  d.forecastRaw.forEach(item => {
+    const date = item.dt_txt.split(' ')[0];
+    const hour = parseInt(item.dt_txt.split(' ')[1].split(':')[0]);
+    if (!byDay[date] || Math.abs(hour - 12) < Math.abs(parseInt(byDay[date].dt_txt.split(' ')[1]) - 12)) {
+      byDay[date] = item;
+    }
+  });
+
+  const days = Object.values(byDay).slice(0, 7);
+  let forecastHTML = '';
+
+  days.forEach((item, i) => {
+    const date    = new Date(item.dt * 1000);
+    const dayName = i === 0 ? 'TODAY' : DAYS[date.getDay()];
+    const emoji   = getWeatherEmoji(item.weather[0].icon);
+
+    forecastHTML += `
+      <div class="forecast-day ${i === 0 ? 'today' : ''}">
+        <div class="day-name">${dayName}</div>
+        <div class="day-icon">${emoji}</div>
+        <div class="day-high">${dispTempVal(item.main.temp_max)}°</div>
+        <div class="day-low">${dispTempVal(item.main.temp_min)}°</div>
+        <div class="day-cond">${item.weather[0].main}</div>
+      </div>`;
+  });
+
+  document.getElementById('forecastSection').innerHTML = `
+    <div class="section-title">📅 5-Day Forecast</div>
+    <div class="forecast-row">${forecastHTML}</div>
+  `;
+}
+
+/* ---------- Render Indian Cities (Live) ---------- */
+async function renderIndianCities() {
+  const container = document.getElementById('indianCities');
+
+  // Show skeleton placeholders
+  container.innerHTML = INDIAN_CITIES.map(c => `
+    <div class="city-card" id="card-${c}" style="cursor:default;">
+      <div class="city-card-name">${c}</div>
+      <div class="loading-text" style="font-size:11px;margin-top:12px;">Loading…</div>
+    </div>`
+  ).join('');
+
+  // Fetch all in parallel
+  await Promise.all(INDIAN_CITIES.map(async (city) => {
+    try {
+      const w     = await fetchWeather(city);
+      const emoji = getWeatherEmoji(w.weather[0].icon);
+      const card  = document.getElementById(`card-${city}`);
+      if (!card) return;
+      card.onclick = () => loadCity(city);
+      card.style.cursor = 'pointer';
+      card.innerHTML = `
+        <div class="city-card-top">
+          <div class="city-card-name">${w.name}</div>
+          <div class="city-card-icon">${emoji}</div>
+        </div>
+        <div class="city-card-temp">${dispTempVal(w.main.temp)}°</div>
+        <div class="city-card-cond">${w.weather[0].main}</div>
+        <div class="city-card-hum">💧 ${w.main.humidity}% &nbsp; 💨 ${Math.round(w.wind.speed * 3.6)} km/h</div>
+      `;
+    } catch {
+      const card = document.getElementById(`card-${city}`);
+      if (card) card.innerHTML = `
+        <div class="city-card-name">${city}</div>
+        <div style="color:var(--text-dim);font-size:11px;margin-top:8px;">Unavailable</div>`;
+    }
+  }));
+}
+
+/* ---------- Search ---------- */
+function searchCity() {
+  const val = document.getElementById('searchInput').value.trim();
+  if (!val) return;
+  loadCity(val);
+  document.getElementById('searchInput').value = '';
+}
+
+/* ---------- Geolocation ---------- */
+function getLocation() {
+  if (!navigator.geolocation) {
+    showToast('Geolocation is not supported by your browser.');
     return;
   }
-
-  showLoading(true);
-  hideError();
-
-  try {
-    // ── 1. Fetch current weather ──────────────────────────
-    const currentRes = await fetch(
-      `${BASE_URL}/weather?q=${encodeURIComponent(city)}&appid=${API_KEY}&units=metric`
-    );
-
-    if (!currentRes.ok) {
-      // 404 = city not found; other codes = server issues
-      if (currentRes.status === 404) {
-        throw new Error('City not found');
-      } else {
-        throw new Error(`API error: ${currentRes.status}`);
-      }
-    }
-
-    const currentData = await currentRes.json();
-
-    // ── 2. Fetch 5-day forecast ───────────────────────────
-    const forecastRes = await fetch(
-      `${BASE_URL}/forecast?q=${encodeURIComponent(city)}&appid=${API_KEY}&units=metric`
-    );
-
-    const forecastData = forecastRes.ok ? await forecastRes.json() : null;
-
-    // ── 3. Render data ────────────────────────────────────
-    renderCurrentWeather(currentData);
-    if (forecastData) renderForecast(forecastData);
-
-    showWeather(true);
-  } catch (err) {
-    console.error('[Skyvault] Fetch error:', err);
-    if (err.message === 'City not found') {
-      showError('⚠ City not found. Check the spelling and try again.');
-    } else {
-      showError('⚠ Something went wrong. Please try again shortly.');
-    }
-    showWeather(false);
-  } finally {
-    showLoading(false);
-  }
+  showToast('📍 Detecting your location…');
+  navigator.geolocation.getCurrentPosition(
+    pos => loadCityByCoords(pos.coords.latitude, pos.coords.longitude),
+    ()  => showToast('❌ Location access denied. Please allow location access.')
+  );
 }
 
-// ── Render Current Weather ──────────────────────────────────
-function renderCurrentWeather(data) {
-  // City + country
-  cityNameEl.textContent = `${data.name}, ${data.sys.country}`;
-
-  // Timezone offset from UTC (API gives seconds)
-  currentTimezone = data.timezone;
-
-  // Date & live clock
-  updateDateTime();
-  if (clockInterval) clearInterval(clockInterval);
-  clockInterval = setInterval(updateDateTime, 1000);
-
-  // Weather icon (2x size from OpenWeatherMap)
-  const iconCode = data.weather[0].icon;
-  weatherIconEl.src = `${ICON_URL}/${iconCode}@2x.png`;
-  weatherIconEl.alt = data.weather[0].description;
-
-  // Temperature
-  tempMainEl.textContent = Math.round(data.main.temp);
-
-  // Condition
-  conditionEl.textContent = data.weather[0].description;
-
-  // Feels like
-  feelsLikeEl.textContent = `Feels like ${Math.round(data.main.feels_like)}°C`;
-
-  // Stats
-  humidityEl.textContent  = `${data.main.humidity}%`;
-  windSpeedEl.textContent = `${(data.wind.speed * 3.6).toFixed(1)} km/h`; // m/s → km/h
-  pressureEl.textContent  = `${data.main.pressure} hPa`;
-  visibilityEl.textContent = data.visibility
-    ? `${(data.visibility / 1000).toFixed(1)} km`
-    : 'N/A';
-
-  // Change background based on weather condition
-  applyWeatherBackground(data.weather[0].main);
+/* ---------- Utility ---------- */
+function capitalise(str) {
+  return str ? str.charAt(0).toUpperCase() + str.slice(1) : '';
 }
 
-// ── Update Date & Time (live, city-local time) ──────────────
-function updateDateTime() {
-  // Use the city's UTC offset to display local time
-  const nowUTC   = new Date();
-  const localMs  = nowUTC.getTime() + nowUTC.getTimezoneOffset() * 60000 + currentTimezone * 1000;
-  const localDate = new Date(localMs);
-
-  // Date string: "Sunday, 22 Feb 2026"
-  const dateStr = localDate.toLocaleDateString('en-US', {
-    weekday: 'long',
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  });
-
-  // Time string: "14:35:08"
-  const timeStr = localDate.toLocaleTimeString('en-GB', {
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hour12: false,
-  });
-
-  currentDateEl.textContent = dateStr;
-  currentTimeEl.textContent = timeStr;
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 3500);
 }
 
-// ── Render 5-Day Forecast ───────────────────────────────────
-function renderForecast(data) {
-  // OpenWeatherMap /forecast returns 3-hour slots for 5 days.
-  // We pick one entry per calendar day (noon-ish, or first available).
-  const dailyMap = {};
-
-  data.list.forEach((item) => {
-    const date = item.dt_txt.split(' ')[0]; // "2026-02-22"
-    if (!dailyMap[date]) {
-      dailyMap[date] = item; // Take the first entry for that day
-    } else if (item.dt_txt.includes('12:00:00')) {
-      dailyMap[date] = item; // Prefer noon slot
-    }
-  });
-
-  // Get array of dates, skip today (index 0) to show coming 5 days
-  const days = Object.keys(dailyMap).slice(0, 6); // Up to 6 keys
-  // If first entry is today, slice from 1; otherwise from 0
-  const todayStr = new Date().toISOString().split('T')[0];
-  const startIdx = days[0] === todayStr ? 1 : 0;
-  const forecastDays = days.slice(startIdx, startIdx + 5);
-
-  forecastGrid.innerHTML = ''; // Clear old cards
-
-  forecastDays.forEach((dateStr) => {
-    const item    = dailyMap[dateStr];
-    const date    = new Date(dateStr + 'T12:00:00');
-    const dayName = date.toLocaleDateString('en-US', { weekday: 'short' });
-    const iconCode = item.weather[0].icon;
-    const high   = Math.round(item.main.temp_max);
-    const low    = Math.round(item.main.temp_min);
-    const desc   = item.weather[0].description;
-
-    const card = document.createElement('div');
-    card.className = 'forecast-card';
-    card.innerHTML = `
-      <span class="forecast-day">${dayName}</span>
-      <img src="${ICON_URL}/${iconCode}@2x.png" alt="${desc}" class="forecast-icon" />
-      <span class="forecast-high">${high}°</span>
-      <span class="forecast-low">${low}°</span>
-      <span class="forecast-desc">${desc}</span>
+/* ---------- Starfield ---------- */
+(function generateStars() {
+  const container = document.getElementById('stars');
+  for (let i = 0; i < 120; i++) {
+    const star = document.createElement('div');
+    star.className = 'star';
+    const size = Math.random() < 0.2 ? 3 : 2;
+    star.style.cssText = `
+      left:    ${Math.random() * 100}%;
+      top:     ${Math.random() * 60}%;
+      --d:     ${2 + Math.random() * 4}s;
+      --delay: ${Math.random() * 4}s;
+      --op:    ${0.2 + Math.random() * 0.7};
+      width:   ${size}px;
+      height:  ${size}px;
     `;
-    forecastGrid.appendChild(card);
-  });
-}
-
-// ── Weather-Themed Background ───────────────────────────────
-// Maps OpenWeatherMap main condition to a CSS class on <body>
-const weatherBgMap = {
-  Clear:        'weather-clear',
-  Clouds:       'weather-clouds',
-  Rain:         'weather-rain',
-  Drizzle:      'weather-rain',
-  Thunderstorm: 'weather-thunderstorm',
-  Snow:         'weather-snow',
-  Mist:         'weather-mist',
-  Smoke:        'weather-mist',
-  Haze:         'weather-mist',
-  Dust:         'weather-mist',
-  Fog:          'weather-mist',
-  Sand:         'weather-mist',
-  Ash:          'weather-mist',
-  Squall:       'weather-rain',
-  Tornado:      'weather-thunderstorm',
-};
-
-function applyWeatherBackground(mainCondition) {
-  // Remove all existing weather-* classes from body
-  document.body.classList.forEach((cls) => {
-    if (cls.startsWith('weather-')) document.body.classList.remove(cls);
-  });
-
-  const bgClass = weatherBgMap[mainCondition] || 'weather-clear';
-  document.body.classList.add(bgClass);
-}
-
-// ── UI State Helpers ────────────────────────────────────────
-function showLoading(show) {
-  spinner.classList.toggle('hidden', !show);
-  if (show) {
-    weatherMain.classList.add('hidden');
-    welcomeState.classList.add('hidden');
+    container.appendChild(star);
   }
-}
+})();
 
-function showWeather(show) {
-  weatherMain.classList.toggle('hidden', !show);
-  welcomeState.classList.toggle('hidden', show);
-}
-
-function showError(msg) {
-  errorMsg.textContent = msg;
-  errorMsg.classList.remove('hidden');
-}
-
-function hideError() {
-  errorMsg.classList.add('hidden');
-}
-
-// ── Init ────────────────────────────────────────────────────
-initTheme();
+/* ---------- Init ---------- */
+loadCity('Delhi');
+renderIndianCities();
